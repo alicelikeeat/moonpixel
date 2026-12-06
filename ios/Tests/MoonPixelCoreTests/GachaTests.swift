@@ -84,3 +84,30 @@ final class GachaTests: XCTestCase {
         XCTAssertEqual(a2.legend, a.legend)
     }
 }
+
+final class LevelTests: XCTestCase {
+    func testLevelsAndMining() {
+        XCTAssertEqual(Society.level(xp: 0), 1)
+        XCTAssertEqual(Society.level(xp: Society.xpFor(level: 30)), 30)
+        let w = OpenWorld(seed: 7, budget: MemoryBudget(overrideMB: 256))
+        let s = Society(world: w, seed: 7)
+        s.bootstrap(origin: TilePos(0, 0), villages: 2, per: 10)
+        for _ in 0..<1200 { s.tick(0.5) }
+        let xp = s.agents.values.reduce(0.0) { $0 + ($1.xp ?? 0) }
+        XCTAssertGreaterThan(xp, 0, "work gives experience")
+        let a = s.agents.values.first!
+        a.xp = Society.xpFor(level: 26)
+        XCTAssertEqual(s.mineSpeed(a), 2, accuracy: 0.01)
+    }
+
+    func testLegendsTeach() {
+        let w = OpenWorld(seed: 7, budget: MemoryBudget(overrideMB: 256))
+        let s = Society(world: w, seed: 7)
+        s.bootstrap(origin: TilePos(0, 0), villages: 2, per: 10)
+        var g = s.realm.gacha; g.crystals = 100_000; s.realm.gacha = g
+        _ = s.gachaSummon(10, near: .zero)
+        let legend = s.agents.values.first { $0.legend != nil }!
+        XCTAssertGreaterThanOrEqual(s.level(of: legend), 10, "legends start high")
+        if let n = legend.nation { XCTAssertGreaterThan(s.mentorship(n), 0, "and teach their nation") }
+    }
+}

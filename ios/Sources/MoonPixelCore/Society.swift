@@ -168,6 +168,8 @@ public final class Agent: Codable {
     public var bedSide: Vec2?
     /// A summoned legend (Legends.swift: its key); nil for everyone else.
     public var legend: String?
+    /// Experience from work (Levels.swift); nil is none yet.
+    public var xp: Double?
     // transient
     public var prevPos = Vec2.zero
     public var facing = Vec2(0, 1)
@@ -182,7 +184,7 @@ public final class Agent: Codable {
     enum CodingKeys: String, CodingKey {
         case id, nameEn, nameZh, clanEn, clanZh, female, birth, sid, home, partner, mother, father, children, pos, hunger, energy, social,
              health, grief, dil, soc, look, job, rel, thoughts, pregnantDue, birthFather, lastBirth, travelling, travelTo, carryKind, carryN,
-             nation, hp, legion, refugee, fun, crush, crushSince, unit, lent, captiveOf, captiveHome, spouseSince, bedAt, legend
+             nation, hp, legion, refugee, fun, crush, crushSince, unit, lent, captiveOf, captiveHome, spouseSince, bedAt, legend, xp
     }
 
     public init() {}
@@ -1265,7 +1267,7 @@ public final class Society {
         case "miner":
             let t = nearest(a, s, s.rocks) { self.world.tile(2, $0.x, $0.y) == self.T["rock"] }
             if !t.isNone {
-                if go(a, s, t, "mine", 6) { s.claims[t] = a.id; return true }
+                if go(a, s, t, "mine", 6 / mineSpeed(a)) { s.claims[t] = a.id; return true }
                 s.rocks.removeAll { $0 == t }
                 s.unreachable.insert(t)
             }
@@ -1341,6 +1343,7 @@ public final class Society {
         let now = world.time
         s.claims[t] = nil
         a.task = nil
+        if Society.workActs.contains(task.act) { gainXP(a, 1) }
         switch task.act {
         case "worship": worshipped(a)
         case "eat":
@@ -1367,6 +1370,7 @@ public final class Society {
                 world.schedule(t.x, t.y, layer: 2, to: T["rock"]!, delay: 700, expect: 0)
                 a.carryKind = "stone"; a.carryN = has("metalwork") ? 5 : 3
                 if rng.unit() < 0.15 { a.think(now, "t_work_miner") }
+                mineOre(a, s)
             }
         case "forage":
             if world.tile(2, t.x, t.y) == T["berry_bush"] {

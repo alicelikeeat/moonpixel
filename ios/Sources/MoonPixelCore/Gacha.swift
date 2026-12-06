@@ -112,7 +112,10 @@ extension Society {
             var card = g.cards[legend.key] ?? LegendCard(key: legend.key, copies: 0, first: world.time)
             card.copies += 1
             // a legend lives in the world once: summoned again (or after they died) they come back
-            if card.agent.flatMap({ agents[$0] })?.alive != true { card.agent = arrive(legend, near: pos)?.id }
+            if let a = card.agent.flatMap({ agents[$0] }), a.alive {
+                // a duplicate: the legend already living here grows five levels
+                a.xp = max(a.xp ?? 0, Society.xpFor(level: Society.legendStartLevel(legend.rarity, copies: card.copies)))
+            } else { card.agent = arrive(legend, near: pos, copies: card.copies)?.id }
             g.cards[legend.key] = card
             let pull = GachaPull(key: legend.key, rarity: rarity, new: isNew, pity: pity, at: world.time)
             out.append(pull)
@@ -124,7 +127,7 @@ extension Society {
     }
 
     /// The legend as a grown resident of the town nearest `pos` (nil when there is no town yet).
-    func arrive(_ l: Legend, near pos: Vec2) -> Agent? {
+    func arrive(_ l: Legend, near pos: Vec2, copies: Int = 1) -> Agent? {
         let live = settlements.values.filter { !$0.abandoned }
         guard let s = live.min(by: { a, b in
             let da = a.center.center.distance(to: pos), db = b.center.center.distance(to: pos)
@@ -135,6 +138,7 @@ extension Society {
         a.look = l.look
         a.legend = l.key
         a.nation = s.nation
+        a.xp = Society.xpFor(level: Society.legendStartLevel(l.rarity, copies: copies))
         a.job = l.role == .war ? "soldier" : (l.role == .research ? "builder" : "farmer")
         emit("legend_arrives", [s.nameZh.isEmpty ? s.nameEn : (zh ? s.nameZh : s.nameEn), zh ? l.zh : l.en, l.rarity.label], a.pos, nations: s.nation.map { [$0] } ?? [])
         return a
@@ -156,6 +160,7 @@ extension Society {
     /// Every hour, the towns of a nation with prosperity legends gather extra food.
     func legendsHourly() {
         guard let g = realm.gachaBox, !g.cards.isEmpty else { return }
+        legendsTeachHourly()
         for n in realm.nations {
             let b = legendBoost(n.id, .prosperity)
             guard b > 1 else { continue }

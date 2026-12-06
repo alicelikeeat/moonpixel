@@ -73,8 +73,8 @@ public enum Legends {
                blurbZh: bz, blurbEn: be)
     }
 
-    /// Every legend, by rarity then age. Only people long dead; no founders of religions.
-    public static let all: [Legend] = [
+    /// The first legends, by rarity then age. Only people long dead; no founders of religions.
+    static let first: [Legend] = [
         // PrimeGod
         L("confucius", "孔子", "Confucius", -551, -479, "中国", "China", "万世师表", "Teacher of ten thousand ages", .primeGod, .research,
           hair: "#d8d8d0", shirt: "#7a5a3a", pants: "#5a4030", held: "cane",
@@ -245,6 +245,8 @@ public enum Legends {
           "用浓烈的色彩画出星空和向日葵。", "Painted starry nights and sunflowers in blazing colour."),
     ]
 
+    /// Every legend: the first, hand-dressed ones, then the larger catalogue (Legends2.swift).
+    public static let all: [Legend] = first + more
     public static let byKey: [String: Legend] = Dictionary(uniqueKeysWithValues: all.map { ($0.key, $0) })
     public static func of(_ r: LegendRarity) -> [Legend] { all.filter { $0.rarity == r } }
 }
