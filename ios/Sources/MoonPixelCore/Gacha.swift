@@ -1,0 +1,174 @@
+import Foundation
+
+// Summoning legends (Legends.swift) with moon crystals, a currency earned only in play: a little every day,
+// and by trading in moon ore or gold ore the traveller carries. No real money is involved anywhere.
+//
+// Rates per summon: PrimeGod 0.3%, God 1.2%, UR 6%, LR 20%, SP the rest. Guarantees: every 10th summon without
+// a UR or better gives one; from the 74th summon without a God or better the chance climbs 6 points a summon
+// and the 90th gives one for certain (a fifth of those are PrimeGod); the 300th without a PrimeGod gives one.
+// The dice are the world's own (seed and summon count), so a world summons the same way every time.
+
+public struct LegendCard: Codable, Equatable {
+    public var key: String
+    /// How many times this legend has been summoned (the first, then duplicates).
+    public var copies = 1
+    /// When first summoned (world time).
+    public var first = 0.0
+    /// The resident they became (an agent id), while alive.
+    public var agent: Int?
+}
+
+public struct GachaPull: Codable, Equatable {
+    public var key: String
+    public var rarity: LegendRarity
+    /// The first time this legend was summoned in this world.
+    public var new: Bool
+    /// Which guarantee brought it, if any: "ur10", "god90", "prime300".
+    public var pity: String?
+    public var at = 0.0
+}
+
+public struct GachaState: Codable, Equatable {
+    public static let cost = 160
+    public static let startCrystals = 1600
+    public static let perDay = 80
+    public static let oreRates: [String: Int] = ["moon_ore": 40, "gold_ore": 25]
+    public static let rates: [LegendRarity: Double] = [.primeGod: 0.003, .god: 0.012, .ur: 0.06, .lr: 0.20]
+
+    public var crystals = GachaState.startCrystals
+    public var pulls = 0
+    public var sinceUR = 0, sinceGod = 0, sincePrime = 0
+    public var cards: [String: LegendCard] = [:]
+    /// The latest summons, newest last (at most 120).
+    public var history: [GachaPull] = []
+    /// The last game day crystals were paid for.
+    public var paidDay: Int?
+
+    public init() {}
+}
+
+extension Realm {
+    public var gacha: GachaState {
+        get { gachaBox ?? GachaState() }
+        set { gachaBox = newValue }
+    }
+}
+
+extension Society {
+    public var gacha: GachaState { realm.gacha }
+
+    /// Moon crystals for each game day (paid at the turn of the day; the first day counts from the summons'
+    /// first use).
+    func gachaDaily() {
+        let day = Int(world.time / MP.daySeconds)
+        var g = realm.gacha
+        if let last = g.paidDay, day > last { g.crystals += (day - last) * GachaState.perDay }
+        g.paidDay = day
+        realm.gacha = g
+    }
+
+    /// Trade ore the traveller carries for crystals; returns the crystals gained (0 if there was not enough ore).
+    @discardableResult public func gachaTrade(_ ore: String, count: Int) -> Int {
+        guard let rate = GachaState.oreRates[ore], count > 0 else { return 0 }
+        let have = Int((realm.player.goods?[ore] ?? 0).rounded(.down))
+        guard have >= count else { return 0 }
+        realm.player.goods![ore]! -= Double(count)
+        var g = realm.gacha
+        g.crystals += count * rate
+        realm.gacha = g
+        return count * rate
+    }
+
+    /// Summon `n` legends (1 or 10) near `pos`; nil when there are not enough crystals.
+    public func gachaSummon(_ n: Int, near pos: Vec2) -> [GachaPull]? {
+        var g = realm.gacha
+        if g.paidDay == nil { g.paidDay = Int(world.time / MP.daySeconds) }
+        guard n > 0, g.crystals >= n * GachaState.cost else { realm.gacha = g; return nil }
+        g.crystals -= n * GachaState.cost
+        var out: [GachaPull] = []
+        for _ in 0..<n {
+            var rng = RNG(seed: world.seed &* 31 &+ 90_917 &+ g.pulls &* 7919)
+            g.pulls += 1
+            g.sinceUR += 1; g.sinceGod += 1; g.sincePrime += 1
+            var rarity = LegendRarity.sp
+            var pity: String?
+            let roll = rng.unit()
+            // the chance of God or better climbs after the 73rd summon without one
+            let soft = g.sinceGod >= 74 ? Double(g.sinceGod - 73) * 0.06 : 0
+            let pPrime = GachaState.rates[.primeGod]!, pGod = GachaState.rates[.god]! + soft
+            if roll < pPrime { rarity = .primeGod }
+            else if roll < pPrime + pGod { rarity = .god }
+            else if roll < pPrime + pGod + GachaState.rates[.ur]! { rarity = .ur }
+            else if roll < pPrime + pGod + GachaState.rates[.ur]! + GachaState.rates[.lr]! { rarity = .lr }
+            if g.sincePrime >= 300 { rarity = .primeGod; pity = "prime300" }
+            else if rarity < .god && g.sinceGod >= 90 { rarity = rng.unit() < 0.2 ? .primeGod : .god; pity = "god90" }
+            else if rarity < .ur && g.sinceUR >= 10 { rarity = .ur; pity = "ur10" }
+            if rarity >= .ur { g.sinceUR = 0 }
+            if rarity >= .god { g.sinceGod = 0 }
+            if rarity == .primeGod { g.sincePrime = 0 }
+            let pool = Legends.of(rarity)
+            let legend = pool[rng.index(pool.count)]
+            let isNew = g.cards[legend.key] == nil
+            var card = g.cards[legend.key] ?? LegendCard(key: legend.key, copies: 0, first: world.time)
+            card.copies += 1
+            // a legend lives in the world once: summoned again (or after they died) they come back
+            if card.agent.flatMap({ agents[$0] })?.alive != true { card.agent = arrive(legend, near: pos)?.id }
+            g.cards[legend.key] = card
+            let pull = GachaPull(key: legend.key, rarity: rarity, new: isNew, pity: pity, at: world.time)
+            out.append(pull)
+            g.history.append(pull)
+        }
+        if g.history.count > 120 { g.history.removeFirst(g.history.count - 120) }
+        realm.gacha = g
+        return out
+    }
+
+    /// The legend as a grown resident of the town nearest `pos` (nil when there is no town yet).
+    func arrive(_ l: Legend, near pos: Vec2) -> Agent? {
+        let live = settlements.values.filter { !$0.abandoned }
+        guard let s = live.min(by: { a, b in
+            let da = a.center.center.distance(to: pos), db = b.center.center.distance(to: pos)
+            return da != db ? da < db : a.id < b.id
+        }) else { return nil }
+        let a = newAgent(s, age: 30, female: l.female)
+        a.nameZh = l.zh; a.nameEn = l.en; a.clanZh = ""; a.clanEn = ""
+        a.look = l.look
+        a.legend = l.key
+        a.nation = s.nation
+        a.job = l.role == .war ? "soldier" : (l.role == .research ? "builder" : "farmer")
+        emit("legend_arrives", [s.nameZh.isEmpty ? s.nameEn : (zh ? s.nameZh : s.nameEn), zh ? l.zh : l.en, l.rarity.label], a.pos, nations: s.nation.map { [$0] } ?? [])
+        return a
+    }
+
+    /// How much the legends living in a nation strengthen it in one field: 1 with none, at most 2.
+    /// Each card gives its rarity's boost, and a quarter of it again for every duplicate (up to six).
+    public func legendBoost(_ nation: Int, _ role: LegendRole) -> Double {
+        guard let g = realm.gachaBox, !g.cards.isEmpty else { return 1 }
+        var add = 0.0
+        for key in g.cards.keys.sorted() {
+            guard let card = g.cards[key], let l = Legends.byKey[key], l.role == role,
+                  let id = card.agent, let a = agents[id], a.alive, a.nation == nation else { continue }
+            add += l.rarity.boost * (1 + 0.25 * Double(min(6, card.copies - 1)))
+        }
+        return 1 + min(1, add)
+    }
+
+    /// Every hour, the towns of a nation with prosperity legends gather extra food.
+    func legendsHourly() {
+        guard let g = realm.gachaBox, !g.cards.isEmpty else { return }
+        for n in realm.nations {
+            let b = legendBoost(n.id, .prosperity)
+            guard b > 1 else { continue }
+            for s in towns(of: n.id) { s.food += Double(s.members.count) * 0.05 * (b - 1) * 10 }
+        }
+    }
+
+    /// The legend a resident is, if any.
+    public func legend(of a: Agent) -> Legend? { a.legend.flatMap { Legends.byKey[$0] } }
+}
+
+extension Society {
+    static let legendText: [String: (String, String)] = [
+        "legend_arrives": ("%@ welcomes %@ (%@), summoned from history.", "%@ 迎来了从历史中召唤而来的 %@（%@）。"),
+    ]
+}

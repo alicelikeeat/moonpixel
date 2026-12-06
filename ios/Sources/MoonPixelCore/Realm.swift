@@ -298,6 +298,8 @@ public struct Realm: Codable {
     public var growDay: Int?
     /// The last game hour the new towns took a building step (they build hour by hour, not day by day).
     public var growHour: Int?
+    /// Summoned legends, crystals and guarantees (Gacha.swift); nil until the first summon.
+    public var gachaBox: GachaState?
     /// Places the traveller's presence favours, and until when ("t<town>", "d<district>", "c<city>": game time).
     public var favorUntil: [String: Double]?
     /// The capitals' monuments (palace cities, statues, towers...: Monuments.swift).
@@ -463,7 +465,7 @@ extension Society {
         for id in s.members { if let a = agents[id], a.captiveOf == nil, let n = a.nation { c[n, default: 0] += 1 } }
         return c.max { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }?.key ?? (s.nation ?? 0)
     }
-    func power(_ n: Nation) -> Double { Double(n.pop) + 2 * Double(n.soldiers) }
+    func power(_ n: Nation) -> Double { (Double(n.pop) + 2 * Double(n.soldiers)) * legendBoost(n.id, .war) }
     func powerShare(_ id: Int) -> Double {
         let total = realm.nations.reduce(0) { $0 + power($1) }
         guard total > 0, let n = realm.nation(id) else { return 0 }

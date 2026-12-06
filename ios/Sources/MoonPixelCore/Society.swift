@@ -166,6 +166,8 @@ public final class Agent: Codable {
     public var bedAt: [Int]?
     /// Where someone asleep in a bed stood before lying down (not saved: on loading they wake beside it).
     public var bedSide: Vec2?
+    /// A summoned legend (Legends.swift: its key); nil for everyone else.
+    public var legend: String?
     // transient
     public var prevPos = Vec2.zero
     public var facing = Vec2(0, 1)
@@ -180,7 +182,7 @@ public final class Agent: Codable {
     enum CodingKeys: String, CodingKey {
         case id, nameEn, nameZh, clanEn, clanZh, female, birth, sid, home, partner, mother, father, children, pos, hunger, energy, social,
              health, grief, dil, soc, look, job, rel, thoughts, pregnantDue, birthFather, lastBirth, travelling, travelTo, carryKind, carryN,
-             nation, hp, legion, refugee, fun, crush, crushSince, unit, lent, captiveOf, captiveHome, spouseSince, bedAt
+             nation, hp, legion, refugee, fun, crush, crushSince, unit, lent, captiveOf, captiveHome, spouseSince, bedAt, legend
     }
 
     public init() {}
@@ -400,7 +402,7 @@ public final class Society {
             var rate = 0.0
             for s in towns(of: id) { rate += researchRate(of: s) }          // in id order: the same sum every run
             // knowledge spreads: nations behind the leader catch up faster; a unified era shares everything
-            rate *= governance(id) * cfg.researchScale * (realm.nations[k].techCount < techCount ? cfg.catchUp : 1) * (realm.era == 1 ? cfg.unityResearch : 1)
+            rate *= legendBoost(id, .research) * governance(id) * cfg.researchScale * (realm.nations[k].techCount < techCount ? cfg.catchUp : 1) * (realm.era == 1 ? cfg.unityResearch : 1)
             if realm.active("breakthrough", id, world.time) { rate *= cfg.breakthroughBoost }
             realm.nations[k].research += rate * dt
             while realm.nations[k].techCount < Society.techs.count && realm.nations[k].research >= Society.techs[realm.nations[k].techCount].3 {
@@ -499,7 +501,7 @@ public final class Society {
     }
 
     public func tx(_ key: String, _ args: [String] = []) -> String {
-        guard let p = Society.text[key] ?? Society.realmText[key] ?? Society.familyText[key] else { return key }
+        guard let p = Society.text[key] ?? Society.realmText[key] ?? Society.familyText[key] ?? Society.legendText[key] else { return key }
         var s = zh ? p.1 : p.0
         for a in args { if let r = s.range(of: "%@") { s.replaceSubrange(r, with: a) } }
         return s
@@ -613,7 +615,7 @@ public final class Society {
         if realm.liftBox != nil { playerLiftAssist(); liftsStep(dt) }
         if realm.transportBox != nil { transportTick(dt) }
         let growDay = Int(world.time / MP.daySeconds)
-        if realm.growDay == nil { realm.growDay = growDay } else if growDay > realm.growDay! { realm.growDay = growDay; cityGrowthDay() }
+        if realm.growDay == nil { realm.growDay = growDay } else if growDay > realm.growDay! { realm.growDay = growDay; cityGrowthDay(); if realm.gachaBox != nil { gachaDaily() } }
         let growHour = Int(world.time / (MP.daySeconds / 24))
         if realm.growHour == nil { realm.growHour = growHour } else if growHour > realm.growHour! { realm.growHour = growHour; favorHour(); cityGrowthHour() }
         world.advance(dt)
@@ -1512,6 +1514,7 @@ public final class Society {
     }
 
     func hourly() {
+        legendsHourly()
         travellerHourly()
         weddingsHourly()
         let now = world.time

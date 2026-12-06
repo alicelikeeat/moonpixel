@@ -1,0 +1,86 @@
+import XCTest
+@testable import MoonPixelCore
+
+final class GachaTests: XCTestCase {
+    func world() -> Society {
+        let w = OpenWorld(seed: 7, budget: MemoryBudget(overrideMB: 256))
+        let s = Society(world: w, seed: 7)
+        s.bootstrap(origin: TilePos(0, 0), villages: 2, per: 10)
+        return s
+    }
+
+    func testCatalogue() {
+        XCTAssertEqual(Set(Legends.all.map { $0.key }).count, Legends.all.count, "keys are unique")
+        for r in LegendRarity.allCases { XCTAssertFalse(Legends.of(r).isEmpty, "\(r.label) has legends") }
+        XCTAssertTrue(LegendRarity.primeGod > .god && LegendRarity.god > .ur && LegendRarity.ur > .lr && LegendRarity.lr > .sp)
+        for l in Legends.all { XCTAssertLessThan(l.born, l.died, l.key); XCTAssertFalse(l.blurbZh.isEmpty) }
+    }
+
+    func testSummonCostsAndArrives() {
+        let s = world()
+        let before = s.agents.count
+        XCTAssertEqual(s.gacha.crystals, GachaState.startCrystals)
+        let got = s.gachaSummon(10, near: Vec2(0, 0))
+        XCTAssertEqual(got?.count, 10)
+        XCTAssertEqual(s.gacha.crystals, GachaState.startCrystals - 10 * GachaState.cost)
+        XCTAssertTrue(got!.contains { $0.rarity >= .ur }, "ten summons hold a UR or better")
+        XCTAssertGreaterThan(s.agents.count, before, "legends join the world")
+        let legends = s.agents.values.filter { $0.legend != nil }
+        XCTAssertEqual(legends.count, s.gacha.cards.count, "one resident a legend")
+        XCTAssertNil(s.gachaSummon(10, near: Vec2(0, 0)), "not enough crystals left")
+    }
+
+    func testSameWorldSameSummons() {
+        let a = world(), b = world()
+        XCTAssertEqual(a.gachaSummon(10, near: .zero)?.map { $0.key }, b.gachaSummon(10, near: .zero)?.map { $0.key })
+    }
+
+    func testGuarantees() {
+        let s = world()
+        var g = s.realm.gacha
+        g.crystals = 1_000_000
+        s.realm.gacha = g
+        var sinceGod = 0, maxSinceGod = 0, sinceUR = 0, maxSinceUR = 0
+        var counts: [LegendRarity: Int] = [:]
+        for _ in 0..<100 {
+            for p in s.gachaSummon(10, near: .zero)! {
+                counts[p.rarity, default: 0] += 1
+                sinceGod = p.rarity >= .god ? 0 : sinceGod + 1
+                sinceUR = p.rarity >= .ur ? 0 : sinceUR + 1
+                maxSinceGod = max(maxSinceGod, sinceGod); maxSinceUR = max(maxSinceUR, sinceUR)
+            }
+        }
+        XCTAssertLessThan(maxSinceGod, 90, "a God or better within 90")
+        XCTAssertLessThan(maxSinceUR, 10, "a UR or better within 10")
+        XCTAssertGreaterThan(counts[.sp] ?? 0, counts[.lr] ?? 0)
+        XCTAssertGreaterThan(counts[.primeGod] ?? 0, 0, "1000 summons hold a PrimeGod")
+        print("GACHA 1000 summons: \(LegendRarity.allCases.map { "\($0.label) \(counts[$0] ?? 0)" }.joined(separator: ", "))")
+    }
+
+    func testBoostAndTrade() {
+        let s = world()
+        var g = s.realm.gacha
+        g.crystals = 1_000_000
+        s.realm.gacha = g
+        _ = s.gachaSummon(10, near: .zero)
+        for _ in 0..<5 { _ = s.gachaSummon(10, near: .zero) }
+        let nations = Set(s.agents.values.compactMap { $0.legend != nil ? $0.nation : nil })
+        let any = nations.contains { n in LegendRole.allCases.contains { s.legendBoost(n, $0) > 1 } }
+        XCTAssertTrue(any, "legends strengthen the nation they live in")
+        for n in nations { for r in LegendRole.allCases { XCTAssertLessThanOrEqual(s.legendBoost(n, r), 2) } }
+        s.realm.player.goods = ["moon_ore": 3]
+        XCTAssertEqual(s.gachaTrade("moon_ore", count: 2), 80)
+        XCTAssertEqual(s.gachaTrade("moon_ore", count: 2), 0, "only one left")
+    }
+
+    func testSavesAndLoads() throws {
+        let s = world()
+        _ = s.gachaSummon(10, near: .zero)
+        let d = try JSONEncoder().encode(s.realm)
+        let r = try JSONDecoder().decode(Realm.self, from: d)
+        XCTAssertEqual(r.gacha, s.realm.gacha)
+        let a = s.agents.values.first { $0.legend != nil }!
+        let a2 = try JSONDecoder().decode(Agent.self, from: try JSONEncoder().encode(a))
+        XCTAssertEqual(a2.legend, a.legend)
+    }
+}
