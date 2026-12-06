@@ -440,6 +440,10 @@ extension Society {
         var cands = adults.filter { $0.nation == nation && settlements[$0.sid]?.nation == nation }
         if cands.isEmpty { cands = adults.filter { $0.nation == nation } }
         if cands.isEmpty { cands = adults.filter { settlements[$0.sid]?.nation == nation } }   // lawful succession by the residents
+        // a legend living in the nation takes the throne first (the rarest, then the most experienced)
+        if let l = cands.filter({ $0.legend != nil }).max(by: { a, b in
+            let ra = legend(of: a)?.rarity.rawValue ?? 0, rb = legend(of: b)?.rarity.rawValue ?? 0
+            return ra != rb ? ra < rb : (level(of: a), -a.id) < (level(of: b), -b.id) }) { return l.id }
         let prime = cands.filter { $0.age(now) < 58 }
         let pool = prime.isEmpty ? cands : prime
         return pool.min { $0.birth != $1.birth ? $0.birth < $1.birth : $0.id < $1.id }?.id ?? 0
@@ -910,6 +914,7 @@ extension Society {
             let allied = realm.relations.contains { $0.pact && ($0.a == n.id || $0.b == n.id) }
             if allied && powerShare(t.id) > cfg.dominanceRelease { chance = max(chance, 0.3) * cfg.pactWar }
             if powerShare(n.id) > cfg.dominance { chance = max(chance, cfg.ambition) }
+            chance *= warZeal(n.id)                                   // a legend of war on the throne
             if forced || realm.rng.unit() < chance * dty {
                 declare(n.id, on: t.id)
                 if let k = realm.ni(n.id) { realm.nations[k].overT = 0 }

@@ -135,3 +135,24 @@ final class PrimeGodRealmTests: XCTestCase {
         XCTAssertGreaterThan(s.towns(of: founded[0]).first!.members.count, before, "they draw people in")
     }
 }
+
+final class NationSummonTests: XCTestCase {
+    func testNationsSummonAndLegendsRule() {
+        let w = OpenWorld(seed: 7, budget: MemoryBudget(overrideMB: 256))
+        let s = Society(world: w, seed: 7)
+        s.bootstrap(origin: TilePos(0, 0), villages: 3, per: 12)
+        var g = s.realm.gacha
+        let n = s.realm.nations.first!.id
+        g.treasury = [n: 1600]
+        s.realm.gacha = g
+        s.nationsSummonDaily()
+        XCTAssertEqual(s.realm.gacha.history.filter { $0.by == n }.count, 10, "a nation with 1600 crystals summons ten")
+        XCTAssertLessThan(s.realm.gacha.treasury?[n] ?? 0, 1600)
+        XCTAssertEqual(s.gacha.crystals, GachaState.startCrystals, "the onlooker's crystals are untouched")
+        s.legendsCrownHourly()
+        let ruler = s.agents[s.realm.nation(n)!.leader]
+        if s.agents.values.contains(where: { $0.legend != nil && $0.nation == n && $0.alive }) {
+            XCTAssertNotNil(ruler?.legend, "a legend living in the nation takes the throne")
+        }
+    }
+}

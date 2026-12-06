@@ -16,6 +16,8 @@ public struct LegendCard: Codable, Equatable {
     public var first = 0.0
     /// The resident they became (an agent id), while alive.
     public var agent: Int?
+    /// The nation that first summoned them (nil: the onlooker).
+    public var by: Int?
 }
 
 public struct GachaPull: Codable, Equatable {
@@ -26,6 +28,13 @@ public struct GachaPull: Codable, Equatable {
     /// Which guarantee brought it, if any: "ur10", "god90", "prime300".
     public var pity: String?
     public var at = 0.0
+    /// The nation that summoned it (nil: the onlooker, through the summon panel).
+    public var by: Int?
+}
+
+/// A summoner's count and guarantees (the onlooker's live in GachaState itself; each nation has its own).
+public struct SummonPity: Codable, Equatable {
+    public var pulls = 0, sinceUR = 0, sinceGod = 0, sincePrime = 0
 }
 
 public struct GachaState: Codable, Equatable {
@@ -43,6 +52,10 @@ public struct GachaState: Codable, Equatable {
     public var history: [GachaPull] = []
     /// The last game day crystals were paid for.
     public var paidDay: Int?
+    /// Each nation's own crystals (from the gold and moon ore its people mine, and a little a day) and its own
+    /// guarantees: nations summon legends by themselves (nationsSummonDaily).
+    public var treasury: [Int: Int]?
+    public var nationPity: [Int: SummonPity]?
 
     public init() {}
 }
@@ -86,46 +99,53 @@ extension Society {
         guard n > 0, g.crystals >= n * GachaState.cost else { realm.gacha = g; return nil }
         g.crystals -= n * GachaState.cost
         var out: [GachaPull] = []
-        for _ in 0..<n {
-            var rng = RNG(seed: world.seed &* 31 &+ 90_917 &+ g.pulls &* 7919)
-            g.pulls += 1
-            g.sinceUR += 1; g.sinceGod += 1; g.sincePrime += 1
-            var rarity = LegendRarity.sp
-            var pity: String?
-            let roll = rng.unit()
-            // the chance of God or better climbs after the 73rd summon without one
-            let soft = g.sinceGod >= 74 ? Double(g.sinceGod - 73) * 0.06 : 0
-            let pPrime = GachaState.rates[.primeGod]!, pGod = GachaState.rates[.god]! + soft
-            if roll < pPrime { rarity = .primeGod }
-            else if roll < pPrime + pGod { rarity = .god }
-            else if roll < pPrime + pGod + GachaState.rates[.ur]! { rarity = .ur }
-            else if roll < pPrime + pGod + GachaState.rates[.ur]! + GachaState.rates[.lr]! { rarity = .lr }
-            if g.sincePrime >= 300 { rarity = .primeGod; pity = "prime300" }
-            else if rarity < .god && g.sinceGod >= 90 { rarity = rng.unit() < 0.2 ? .primeGod : .god; pity = "god90" }
-            else if rarity < .ur && g.sinceUR >= 10 { rarity = .ur; pity = "ur10" }
-            if rarity >= .ur { g.sinceUR = 0 }
-            if rarity >= .god { g.sinceGod = 0 }
-            if rarity == .primeGod { g.sincePrime = 0 }
-            let pool = Legends.of(rarity)
-            let legend = pool[rng.index(pool.count)]
-            let isNew = g.cards[legend.key] == nil
-            var card = g.cards[legend.key] ?? LegendCard(key: legend.key, copies: 0, first: world.time)
-            card.copies += 1
-            // a legend lives in the world once: summoned again (or after they died) they come back
-            if let a = card.agent.flatMap({ agents[$0] }), a.alive {
-                // a duplicate: the legend already living here grows five levels
-                a.xp = max(a.xp ?? 0, Society.xpFor(level: Society.legendStartLevel(legend.rarity, copies: card.copies)))
-            } else if legend.rarity == .primeGod, let a = foundLegendRealm(legend, near: pos, copies: card.copies) {
-                card.agent = a.id                         // a PrimeGod founds a city and a realm of their own
-            } else { card.agent = arrive(legend, near: pos, copies: card.copies)?.id }
-            g.cards[legend.key] = card
-            let pull = GachaPull(key: legend.key, rarity: rarity, new: isNew, pity: pity, at: world.time)
-            out.append(pull)
-            g.history.append(pull)
-        }
+        var pity = SummonPity(pulls: g.pulls, sinceUR: g.sinceUR, sinceGod: g.sinceGod, sincePrime: g.sincePrime)
+        for _ in 0..<n { out.append(summonOne(&g, &pity, by: 0, near: pos)) }
+        g.pulls = pity.pulls; g.sinceUR = pity.sinceUR; g.sinceGod = pity.sinceGod; g.sincePrime = pity.sincePrime
         if g.history.count > 120 { g.history.removeFirst(g.history.count - 120) }
         realm.gacha = g
         return out
+    }
+
+    /// One summon for `by` (0 the onlooker, otherwise a nation), with that summoner's own guarantees; the
+    /// dice are the world's (seed, summoner, their count). The card is the world's: a legend lives once.
+    func summonOne(_ g: inout GachaState, _ p: inout SummonPity, by: Int, near pos: Vec2) -> GachaPull {
+        var rng = RNG(seed: world.seed &* 31 &+ 90_917 &+ p.pulls &* 7919 &+ by &* 1_000_003)
+        p.pulls += 1
+        p.sinceUR += 1; p.sinceGod += 1; p.sincePrime += 1
+        var rarity = LegendRarity.sp
+        var pity: String?
+        let roll = rng.unit()
+        // the chance of God or better climbs after the 73rd summon without one
+        let soft = p.sinceGod >= 74 ? Double(p.sinceGod - 73) * 0.06 : 0
+        let pPrime = GachaState.rates[.primeGod]!, pGod = GachaState.rates[.god]! + soft
+        if roll < pPrime { rarity = .primeGod }
+        else if roll < pPrime + pGod { rarity = .god }
+        else if roll < pPrime + pGod + GachaState.rates[.ur]! { rarity = .ur }
+        else if roll < pPrime + pGod + GachaState.rates[.ur]! + GachaState.rates[.lr]! { rarity = .lr }
+        if p.sincePrime >= 300 { rarity = .primeGod; pity = "prime300" }
+        else if rarity < .god && p.sinceGod >= 90 { rarity = rng.unit() < 0.2 ? .primeGod : .god; pity = "god90" }
+        else if rarity < .ur && p.sinceUR >= 10 { rarity = .ur; pity = "ur10" }
+        if rarity >= .ur { p.sinceUR = 0 }
+        if rarity >= .god { p.sinceGod = 0 }
+        if rarity == .primeGod { p.sincePrime = 0 }
+        let pool = Legends.of(rarity)
+        let legend = pool[rng.index(pool.count)]
+        let isNew = g.cards[legend.key] == nil
+        var card = g.cards[legend.key] ?? LegendCard(key: legend.key, copies: 0, first: world.time)
+        card.copies += 1
+        if card.by == nil && by != 0 { card.by = by }
+        // a legend lives in the world once: summoned again (or after they died) they come back
+        if let a = card.agent.flatMap({ agents[$0] }), a.alive {
+            // a duplicate: the legend already living here grows five levels
+            a.xp = max(a.xp ?? 0, Society.xpFor(level: Society.legendStartLevel(legend.rarity, copies: card.copies)))
+        } else if legend.rarity == .primeGod, let a = foundLegendRealm(legend, near: pos, copies: card.copies) {
+            card.agent = a.id                         // a PrimeGod founds a city and a realm of their own
+        } else { card.agent = arrive(legend, near: pos, copies: card.copies)?.id }
+        g.cards[legend.key] = card
+        let pull = GachaPull(key: legend.key, rarity: rarity, new: isNew, pity: pity, at: world.time, by: by == 0 ? nil : by)
+        g.history.append(pull)
+        return pull
     }
 
     /// The legend as a grown resident of the town nearest `pos` (nil when there is no town yet).
@@ -156,7 +176,7 @@ extension Society {
                   let id = card.agent, let a = agents[id], a.alive, a.nation == nation else { continue }
             add += l.rarity.boost * (1 + 0.25 * Double(min(6, card.copies - 1)))
         }
-        return 1 + min(1, add)
+        return 1 + min(1, add + rulerBoost(nation, role))
     }
 
     /// Every hour, the towns of a nation with prosperity legends gather extra food.
@@ -164,6 +184,7 @@ extension Society {
         guard let g = realm.gachaBox, !g.cards.isEmpty else { return }
         legendsTeachHourly()
         legendRecruitHourly()
+        legendsCrownHourly()
         for n in realm.nations {
             let b = legendBoost(n.id, .prosperity)
             guard b > 1 else { continue }
@@ -179,6 +200,8 @@ extension Society {
     static let legendText: [String: (String, String)] = [
         "legend_arrives": ("%@ welcomes %@ (%@), summoned from history.", "%@ 迎来了从历史中召唤而来的 %@（%@）。"),
         "legend_realm": ("%@ founded %@ and a realm of their own.", "%@ 建立了%@，自立一国。"),
+        "nation_summons": ("%@ summoned %@ legends; the best: %@.", "%@ 召唤了 %@ 位名人，最高为%@。"),
+        "legend_crowned": ("%@ now rules %@.", "%@ 成为%@的统治者。"),
         "legend_recruits": ("%@ drew %@ people from %@.", "%@ 招揽了 %@ 人（来自%@）。"),
     ]
 }
@@ -249,4 +272,81 @@ extension Society {
             emit("legend_recruits", [home.name(zh: zh), "\(group.count)", src.name(zh: zh)], home.center.center, nations: [n.id])
         }
     }
+}
+
+// MARK: nations summon by themselves; legends lead
+
+extension Society {
+    /// Gold and moon ore mined in a nation's town is worth crystals to that nation (as the onlooker trades them).
+    func treasuryGain(_ nation: Int?, ore: String, count: Double) {
+        guard let n = nation, n != 0, let rate = GachaState.oreRates[ore] else { return }
+        var g = realm.gacha
+        var t = g.treasury ?? [:]
+        t[n, default: 0] += Int((count * Double(rate)).rounded())
+        g.treasury = t
+        realm.gacha = g
+    }
+
+    /// Once a day each nation is paid 20 crystals a town, and summons when it can: ten at a time at 1600, or one
+    /// when it has saved 160 and three days have passed since it last summoned. Legends come to its capital (or
+    /// its largest town).
+    func nationsSummonDaily() {
+        var g = realm.gacha
+        var t = g.treasury ?? [:]
+        var pity = g.nationPity ?? [:]
+        let day = Int(world.time / MP.daySeconds)
+        for n in realm.nations where n.exileSince == nil && (n.status ?? 0) != 2 {
+            let towns = self.towns(of: n.id)
+            guard let seat = towns.first(where: { $0.id == n.capital }) ?? towns.max(by: { $0.members.count != $1.members.count ? $0.members.count < $1.members.count : $0.id > $1.id }) else { continue }
+            t[n.id, default: 0] += 20 * towns.count
+            var p = pity[n.id] ?? SummonPity()
+            let lastDay = g.history.last(where: { $0.by == n.id }).map { Int($0.at / MP.daySeconds) } ?? -99
+            let count = t[n.id]! >= 10 * GachaState.cost ? 10 : (t[n.id]! >= GachaState.cost && day - lastDay >= 3 ? 1 : 0)
+            guard count > 0 else { pity[n.id] = p; continue }
+            t[n.id]! -= count * GachaState.cost
+            var best = LegendRarity.sp
+            for _ in 0..<count { best = max(best, summonOne(&g, &p, by: n.id, near: seat.center.center).rarity) }
+            pity[n.id] = p
+            if best >= .god { emit("nation_summons", [n.name(zh: zh), "\(count)", best.zh], seat.center.center, nations: [n.id], result: best.label) }
+        }
+        if g.history.count > 300 { g.history.removeFirst(g.history.count - 300) }
+        g.treasury = t
+        g.nationPity = pity
+        realm.gacha = g
+    }
+
+    /// The strongest legend living in a nation (by rarity, then level), if any.
+    func bestLegend(of nation: Int) -> (Agent, Legend)? {
+        var best: (Agent, Legend)?
+        for a in agents.values where a.alive && a.nation == nation {
+            guard let l = legend(of: a) else { continue }
+            if let b = best {
+                if l.rarity < b.1.rarity { continue }
+                if l.rarity == b.1.rarity && (level(of: a), -a.id) <= (level(of: b.0), -b.0.id) { continue }
+            }
+            best = (a, l)
+        }
+        return best
+    }
+
+    /// Legends take the lead: the strongest legend of a nation becomes its ruler when they outrank the one
+    /// ruling (an ordinary person, or a legend of lower rarity).
+    func legendsCrownHourly() {
+        for k in realm.nations.indices {
+            let n = realm.nations[k]
+            guard n.exileSince == nil, let best = bestLegend(of: n.id), best.0.id != n.leader else { continue }
+            let (a, l) = best
+            if let cur = agents[n.leader], cur.alive, let cl = legend(of: cur), cl.rarity >= l.rarity { continue }
+            realm.nations[k].leader = a.id
+            emit("legend_crowned", [zh ? l.zh : l.en, n.name(zh: zh)], a.pos, nations: [n.id])
+        }
+    }
+
+    /// What a nation's ruler adds in their field (a legend ruling: a quarter more), and how readily a nation
+    /// ruled by a legend of war goes to war (half again as readily).
+    func rulerBoost(_ nation: Int, _ role: LegendRole) -> Double {
+        guard let n = realm.nation(nation), let a = agents[n.leader], a.alive, let l = legend(of: a), l.role == role else { return 0 }
+        return 0.25
+    }
+    func warZeal(_ nation: Int) -> Double { rulerBoost(nation, .war) > 0 ? 1.5 : 1 }
 }

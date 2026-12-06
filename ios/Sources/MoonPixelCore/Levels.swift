@@ -55,6 +55,7 @@ extension Society {
         for (ore, chance) in [("iron_ore", 0.25), ("gold_ore", 0.06), ("moon_ore", 0.03)] where rng.unit() < chance * k {
             let n = 1.0 + (rng.unit() < 0.3 * k ? 1 : 0)
             s.addGood(ore, n)
+            treasuryGain(s.nation, ore: ore, count: n * 0.75)
             if ore != "iron_ore" {
                 var goods = realm.player.goods ?? [:]
                 goods[ore, default: 0] += n * 0.25

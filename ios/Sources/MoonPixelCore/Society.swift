@@ -617,7 +617,7 @@ public final class Society {
         if realm.liftBox != nil { playerLiftAssist(); liftsStep(dt) }
         if realm.transportBox != nil { transportTick(dt) }
         let growDay = Int(world.time / MP.daySeconds)
-        if realm.growDay == nil { realm.growDay = growDay } else if growDay > realm.growDay! { realm.growDay = growDay; cityGrowthDay(); if realm.gachaBox != nil { gachaDaily() } }
+        if realm.growDay == nil { realm.growDay = growDay } else if growDay > realm.growDay! { realm.growDay = growDay; cityGrowthDay(); if realm.gachaBox != nil { gachaDaily(); nationsSummonDaily() } }
         let growHour = Int(world.time / (MP.daySeconds / 24))
         if realm.growHour == nil { realm.growHour = growHour } else if growHour > realm.growHour! { realm.growHour = growHour; favorHour(); cityGrowthHour() }
         world.advance(dt)
@@ -1076,7 +1076,7 @@ public final class Society {
         if a.task == nil {
             a.thinkT -= dt
             if a.thinkT > 0 { return }
-            a.thinkT = 0.6 + rng.unit() * 0.8
+            a.thinkT = (0.6 + rng.unit() * 0.8) / (1 + min(2, Double(level(of: a)) / 50))     // the experienced decide quicker
             decide(a, s)
             if a.task == nil { return }
         }
@@ -1185,6 +1185,8 @@ public final class Society {
         }
         if st == "adult" && !a.job.isEmpty && work(a, s, a.job) { return }
         if st == "elder" && rng.unit() < 0.4 && work(a, s, "forager") { return }
+        // nothing else to do: grown-ups go mining or cutting wood rather than idle about
+        if st == "adult" && a.legion == nil && (work(a, s, "miner") || work(a, s, "woodcutter")) { return }
         wander(a, s, 6, "idle")
     }
 
