@@ -156,3 +156,25 @@ final class NationSummonTests: XCTestCase {
         }
     }
 }
+
+final class StorelessSaveTests: XCTestCase {
+    func testChangedChunksRoundTrip() throws {
+        let w = OpenWorld(seed: 7, budget: MemoryBudget(overrideMB: 256))
+        let s = Society(world: w, seed: 7)
+        s.bootstrap(origin: TilePos(0, 0), villages: 2, per: 10)
+        for _ in 0..<200 { s.tick(0.5) }
+        let chunks = w.changedChunks()
+        XCTAssertFalse(chunks.isEmpty, "towns change the ground")
+        let ws = try JSONEncoder().encode(w.snapshot()), ss = try JSONEncoder().encode(s.snapshot())
+        let w2 = OpenWorld(seed: 7, budget: MemoryBudget(overrideMB: 256))
+        w2.restore(try JSONDecoder().decode(OpenWorld.Snapshot.self, from: ws))
+        XCTAssertEqual(w2.adoptChunks(chunks), chunks.count)
+        let s2 = Society(world: w2, seed: 7)
+        s2.restore(try JSONDecoder().decode(Society.Snapshot.self, from: ss))
+        XCTAssertEqual(s2.agents.count, s.agents.count)
+        XCTAssertEqual(w2.time, w.time, accuracy: 1e-9)
+        let t = s.settlements.values.first!.center
+        XCTAssertEqual(w2.tile(0, t.x, t.y), w.tile(0, t.x, t.y))
+        for _ in 0..<20 { s2.tick(0.5) }
+    }
+}

@@ -758,6 +758,17 @@ public final class OpenWorld {
         return removed
     }
 
+    /// For a world without a store (the web version keeps its save in the browser): every chunk that differs
+    /// from what the generator makes, encoded. Such chunks are never evicted while there is no store.
+    public func changedChunks() -> [Data] { cache.values.filter { $0.modified }.sorted { $0.key < $1.key }.map { $0.encoded() } }
+
+    /// Put chunks from `changedChunks` back (before the world is used). Returns how many were read.
+    @discardableResult public func adoptChunks(_ list: [Data]) -> Int {
+        var n = 0
+        for d in list { if let c = Chunk.decode(d) { cache[c.key] = c; n += 1 } }
+        return n
+    }
+
     @discardableResult public func saveAll() -> Int {
         var n = 0
         for c in cache.values where c.dirty { if write(c) { n += 1 } }
