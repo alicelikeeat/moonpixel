@@ -32,7 +32,7 @@ extension Generator {
         guard oceans else { return nil }
         let C = Generator.landformCell
         let i = Int((x / C).rounded(.down)), j = Int((y / C).rounded(.down))
-        var h = RNG(seed: seed &* 2_654_435_761 &+ i &* 97_531 &+ j &* 13_579 &+ 4242)
+        var h = RNG(seed: seed &* Int(truncatingIfNeeded: Int64(2_654_435_761)) &+ i &* 97_531 &+ j &* 13_579 &+ 4242)
         let kinds = CivGeoTrait.Kind.allCases
         // the first four kinds come twice as often (the task book's first batch)
         let roll = h.index(kinds.count + 4)

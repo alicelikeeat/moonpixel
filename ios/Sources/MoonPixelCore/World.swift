@@ -530,7 +530,7 @@ public struct MemoryBudget {
             // well under what the system allows an app: textures, the 3D scene and the save all need room too
             budgetMB = min(MemoryBudget.maxAutoMB, max(MemoryBudget.minMB, min(availableMB / 5, physicalMB / 10)))
         }
-        maxChunks = min(60000, max(256, budgetMB * 1_048_576 * 4 / 10 / MemoryBudget.chunkBytes))
+        maxChunks = min(60000, max(256, Int(Int64(budgetMB) * 1_048_576 * 4 / 10 / Int64(MemoryBudget.chunkBytes))))
         maxAgents = min(1200, max(150, budgetMB))
         maxSettlements = min(200, max(6, maxChunks / 24))
     }
@@ -577,7 +577,7 @@ public final class OpenWorld {
     private var fileSizes: [Int64: Int] = [:]
     public private(set) var diskBytes = 0
     /// Hard cap for the saved map. Default 5 GB.
-    public var diskLimitBytes = 5 * 1024 * 1024 * 1024
+    public var diskLimitBytes = Int(truncatingIfNeeded: min(Int64(Int.max), 5 * 1024 * 1024 * 1024 as Int64))   // 5 GB (the largest Int on 32 bits)
     public private(set) var prunedFiles = 0
     /// Chunk files that could not be written (disk full, folder gone). A save that raises this has failed.
     public private(set) var writeFailures = 0
@@ -819,7 +819,7 @@ public final class OpenWorld {
     }
 
     /// Coordinates a world can hold (about 17 000 km either way): anything beyond is a placeholder or a fault.
-    @inline(__always) public static func sane(_ wx: Int, _ wy: Int) -> Bool { wx.magnitude < (1 << 33) && wy.magnitude < (1 << 33) }
+    @inline(__always) public static func sane(_ wx: Int, _ wy: Int) -> Bool { UInt64(wx.magnitude) < (1 << 33) && UInt64(wy.magnitude) < (1 << 33) }   // 64-bit sums: on a 32-bit Int every coordinate is sane
     @inline(__always) public static func sane(_ t: TilePos) -> Bool { sane(t.x, t.y) }
 
     public func blocked(_ wx: Int, _ wy: Int) -> Bool {

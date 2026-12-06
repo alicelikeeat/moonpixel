@@ -144,7 +144,7 @@ extension Civ {
         r.foundAt = time
         regions[key] = r
         if underNations { foundUnder(key, gen: gen); foundSea(key, gen: gen); foundSky(key, gen: gen) }
-        var h = RNG(seed: gen.seed &* 977 &+ rx &* 2654435761 &+ ry &* 40503 &+ cfg.rulesVersion)
+        var h = RNG(seed: gen.seed &* 977 &+ rx &* Int(truncatingIfNeeded: Int64(2_654_435_761)) &+ ry &* 40503 &+ cfg.rulesVersion)
         let roll = h.unit()
         // under the coast rule (new worlds with oceans) city-states never stand edge to edge, so none is walled in
         // by its neighbours' cities: only on every other region, twice as likely there (the same number overall)
