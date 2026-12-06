@@ -135,6 +135,9 @@ public struct Nation: Codable {
     public var exileSince: Double?
     public var rep = 0.0                   // the player's standing with this nation, -1...1
     public var capital: Int?               // id of the capital city; nil while in exile or between capitals
+    /// A nation founded by a PrimeGod legend (Gacha.swift): the legend's key. Two such nations never make war
+    /// on each other, so neither ever rules the other.
+    public var founder: String?
     public var moving: CapitalMove?
     public var everCapital: Bool?
     public var powers: [String]?           // weapons, spells and arts this nation has learned
@@ -772,6 +775,7 @@ extension Society {
 
     func declare(_ a: Int, on b: Int) {
         guard let r = realm.ri(a, b), realm.relations[r].state == 0 else { return }
+        if realm.nation(a)?.founder != nil && realm.nation(b)?.founder != nil { return }      // PrimeGod realms: never
         setState(r, 1)
         emit("war", [realm.nation(a)?.name(zh: zh) ?? "", realm.nation(b)?.name(zh: zh) ?? ""], towns(of: b).first?.center.center ?? .zero,
              nations: [a, b], cause: String(format: "pressure %.2f", realm.nation(a)?.pressure ?? 0), result: "war")
@@ -779,6 +783,7 @@ extension Society {
         // the attacked nation's allies come to its defence: they go to war with the attacker at once (an ally's
         // duty is not weighed against how strong the attacker is) and send their armies
         for c in allies(of: b) where c != a {
+            if realm.nation(c)?.founder != nil && realm.nation(a)?.founder != nil { continue }
             // (an ally just out of a truce with the attacker keeps its rest: it sends no war until the peace is old enough)
             guard let rc = realm.ri(c, a), realm.relations[rc].state == 0 else { continue }
             if let ended = realm.relations[rc].truceEnded, world.time - ended < realm.cfg.peaceCooldown * MP.year { continue }

@@ -151,7 +151,9 @@ extension Society {
             c.totals.toDetail = (c.totals.toDetail ?? 0) + lent.total
             // the war is fought here as well
             let r = realm.meet(f.nation, town.nation ?? 0, at: world.time)
-            if realm.relations[r].state != 1 { realm.relations[r].since = -1e9; setState(r, 1) }
+            if realm.relations[r].state != 1 && !(realm.nation(f.nation)?.founder != nil && realm.nation(town.nation ?? 0)?.founder != nil) {
+                realm.relations[r].since = -1e9; setState(r, 1)
+            }
             if let k2 = realm.ni(f.nation) { realm.nations[k2].exileSince = nil; realm.nations[k2].fatigue = 0 }
             refreshNations()
             emit("invaders", [p.name(zh: zh), town.name(zh: zh)], site.center, nations: [f.nation, town.nation ?? 0], city: town.id, cause: "regional war", result: "camp")

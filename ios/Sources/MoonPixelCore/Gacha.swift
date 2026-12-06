@@ -115,6 +115,8 @@ extension Society {
             if let a = card.agent.flatMap({ agents[$0] }), a.alive {
                 // a duplicate: the legend already living here grows five levels
                 a.xp = max(a.xp ?? 0, Society.xpFor(level: Society.legendStartLevel(legend.rarity, copies: card.copies)))
+            } else if legend.rarity == .primeGod, let a = foundLegendRealm(legend, near: pos, copies: card.copies) {
+                card.agent = a.id                         // a PrimeGod founds a city and a realm of their own
             } else { card.agent = arrive(legend, near: pos, copies: card.copies)?.id }
             g.cards[legend.key] = card
             let pull = GachaPull(key: legend.key, rarity: rarity, new: isNew, pity: pity, at: world.time)
@@ -161,6 +163,7 @@ extension Society {
     func legendsHourly() {
         guard let g = realm.gachaBox, !g.cards.isEmpty else { return }
         legendsTeachHourly()
+        legendRecruitHourly()
         for n in realm.nations {
             let b = legendBoost(n.id, .prosperity)
             guard b > 1 else { continue }
@@ -175,5 +178,75 @@ extension Society {
 extension Society {
     static let legendText: [String: (String, String)] = [
         "legend_arrives": ("%@ welcomes %@ (%@), summoned from history.", "%@ 迎来了从历史中召唤而来的 %@（%@）。"),
+        "legend_realm": ("%@ founded %@ and a realm of their own.", "%@ 建立了%@，自立一国。"),
+        "legend_recruits": ("%@ drew %@ people from %@.", "%@ 招揽了 %@ 人（来自%@）。"),
     ]
+}
+
+// MARK: PrimeGod realms
+
+extension Society {
+    /// A PrimeGod legend founds a city of their own on open land near `pos`, and a realm with it that no other
+    /// PrimeGod's realm will ever make war on. They arrive with a few followers and draw more people in over
+    /// time (legendRecruitHourly). Nil when there is no room (they then join the nearest town).
+    func foundLegendRealm(_ l: Legend, near pos: Vec2, copies: Int) -> Agent? {
+        let site = homeSite(from: pos.tile)
+        guard !site.isNone else { return nil }
+        let s = foundSettlement(site)
+        s.nameZh = l.zh + "之城"; s.nameEn = "City of " + l.en
+        s.food = 240; s.wood = 80; s.stone = 30
+        var nat = Nation()
+        nat.id = (realm.nations.map { $0.id }.max() ?? 0) + 1
+        nat.nameZh = l.zh + "之国"; nat.nameEn = "Realm of " + l.en
+        let colors = ["#fff3c4", "#ffd6f0", "#c4f0ff", "#d8ffc4", "#ffe0b0", "#e4d0ff", "#c8fff0", "#fff0d0"]
+        nat.color = colors[(realm.nations.filter { $0.founder != nil }.count) % colors.count]
+        nat.techCount = realm.nations.map { $0.techCount }.max() ?? 0      // they bring what the world knows
+        nat.founder = l.key
+        realm.nations.append(nat)
+        for other in realm.nations where other.id != nat.id { realm.meet(nat.id, other.id, at: world.time) }
+        s.nation = nat.id
+        guard let a = arrive(l, near: s.center.center, copies: copies) else { return nil }
+        a.nation = nat.id
+        if let k = realm.ni(nat.id) { realm.nations[k].leader = a.id }
+        // a few followers come with them
+        for n in 0..<4 {
+            let f = newAgent(s, age: rng.range(18, 40), female: n % 2 == 1)
+            f.nation = nat.id
+        }
+        emit("legend_realm", [zh ? l.zh : l.en, s.name(zh: zh)], site.center, nations: [nat.id])
+        refreshNations()
+        return a
+    }
+
+    /// Every six game hours each PrimeGod city draws a household from the most crowded town of another realm
+    /// (never from another PrimeGod realm): they walk over and take up its banner. A city grows to 40 people,
+    /// 10 more for each duplicate of its founder's card.
+    func legendRecruitHourly() {
+        guard let g = realm.gachaBox, Int(world.time / (MP.daySeconds / 24)) % 6 == 0 else { return }
+        let now = world.time
+        for n in realm.nations where n.founder != nil {
+            guard let home = towns(of: n.id).first else { continue }
+            let cap = 40 + 10 * max(0, (g.cards[n.founder!]?.copies ?? 1) - 1)
+            guard home.members.count < cap else { continue }
+            let from = settlements.values.filter { s in
+                !s.abandoned && s.members.count >= 8 && (s.nation.flatMap { realm.nation($0) }?.founder == nil)
+            }.max { $0.members.count != $1.members.count ? $0.members.count < $1.members.count : $0.id > $1.id }
+            guard let src = from else { continue }
+            let leaders = Set(realm.nations.map { $0.leader })
+            guard let head = src.members.compactMap({ agents[$0] }).first(where: { a in
+                a.alive && a.legion == nil && a.legend == nil && !a.travelling && !leaders.contains(a.id) && a.age(now) >= 18 && a.age(now) < 50
+            }) else { continue }
+            var group = [head]
+            if let p = agents[head.partner], p.alive, p.sid == src.id, p.legion == nil, !leaders.contains(p.id) { group.append(p) }
+            for cid in head.children { if let c = agents[cid], c.alive, c.sid == src.id, c.age(now) < 14 { group.append(c) } }
+            for a in group {
+                move(a, to: home)
+                a.nation = n.id
+                a.task = nil; a.path = []
+                a.travelling = true
+                a.travelTo = world.findFree(near: home.center + TilePos(rng.int(-5, 5), rng.int(2, 6)), maxR: 8).center
+            }
+            emit("legend_recruits", [home.name(zh: zh), "\(group.count)", src.name(zh: zh)], home.center.center, nations: [n.id])
+        }
+    }
 }

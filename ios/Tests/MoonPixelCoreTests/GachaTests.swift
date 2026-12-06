@@ -111,3 +111,27 @@ final class LevelTests: XCTestCase {
         if let n = legend.nation { XCTAssertGreaterThan(s.mentorship(n), 0, "and teach their nation") }
     }
 }
+
+final class PrimeGodRealmTests: XCTestCase {
+    func testPrimeGodsFoundRealmsThatNeverFightEachOther() {
+        let w = OpenWorld(seed: 7, budget: MemoryBudget(overrideMB: 256))
+        let s = Society(world: w, seed: 7)
+        s.bootstrap(origin: TilePos(0, 0), villages: 3, per: 12)
+        var founded: [Int] = []
+        for _ in 0..<2 {
+            var g = s.realm.gacha
+            g.crystals = 100_000; g.sincePrime = 299
+            s.realm.gacha = g
+            let got = s.gachaSummon(1, near: .zero)!
+            XCTAssertEqual(got[0].rarity, .primeGod)
+            if let n = s.realm.nations.last, n.founder == got[0].key { founded.append(n.id) }
+        }
+        XCTAssertEqual(founded.count, 2, "each PrimeGod founds a realm")
+        for id in founded { XCTAssertFalse(s.towns(of: id).isEmpty, "with a city") }
+        s.declare(founded[0], on: founded[1])
+        XCTAssertEqual(s.realm.relations[s.realm.ri(founded[0], founded[1])!].state, 0, "and they never go to war")
+        let before = s.towns(of: founded[0]).first!.members.count
+        for _ in 0..<(MP.daySeconds > 0 ? Int(MP.daySeconds) : 600) { s.tick(1) }
+        XCTAssertGreaterThan(s.towns(of: founded[0]).first!.members.count, before, "they draw people in")
+    }
+}
