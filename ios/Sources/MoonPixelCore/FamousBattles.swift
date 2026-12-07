@@ -201,8 +201,7 @@ extension Society {
 
     /// Fight `b` near `pos` (world pixels). `scale` multiplies the troops (1 as listed). Ends any battle running.
     @discardableResult public func startBattle(_ b: FamousBattle, near pos: Vec2, scale: Double = 1, custom: Bool = false) -> Bool {
-        let site = world.findFree(near: pos.tile, maxR: 24)
-        guard !site.isNone else { return false }
+        guard let site = battleSite(near: pos.tile) else { return false }
         var run = BattleRun(battle: b)
         run.custom = custom
         run.origin = site.center
@@ -256,6 +255,29 @@ extension Society {
     }
 
     public func stopBattle() { realm.battle = nil }
+
+    /// Open ground for two armies: of the places round `t` (the spot itself, then two rings), the first with
+    /// hardly anything in the way across 22 tiles (no town, no lake, no forest), else the clearest.
+    func battleSite(near t: TilePos) -> TilePos? {
+        var cands = [t]
+        for r in [24, 48] { for k in 0..<8 { let a = Double(k) * .pi / 4; cands.append(TilePos(t.x + Int(cos(a) * Double(r)), t.y + Int(sin(a) * Double(r)))) } }
+        var best: TilePos?, bestScore = Double.infinity
+        for c in cands {
+            var bad = 0, n = 0
+            for dy in stride(from: -22, through: 22, by: 2) { for dx in stride(from: -22, through: 22, by: 2) where dx * dx + dy * dy <= 22 * 22 {
+                n += 1
+                let x = c.x + dx, y = c.y + dy
+                if world.blocked(x, y) || !world.isLand(x, y) { bad += 1 }
+            } }
+            var score = Double(bad) / Double(max(1, n))
+            if settlements.values.contains(where: { !$0.abandoned && ($0.center - c).lengthSquared < 30 * 30 }) { score += 0.3 }
+            if score < bestScore { bestScore = score; best = c }
+            if score < 0.04 { break }
+        }
+        guard let b = best, bestScore < 0.6 else { return nil }
+        let f = world.findFree(near: b, maxR: 6)
+        return f.isNone ? nil : f
+    }
 
     func add(_ run: inout BattleRun, side: Int, kind: FighterKind, at p: Vec2, legend key: String? = nil) {
         let spot = world.blocked(p.tile.x, p.tile.y) ? world.findFree(near: p.tile, maxR: 4).center : p
@@ -429,10 +451,11 @@ extension Society {
         guard l > 1e-6 else { return p }
         let n = p + v * (min(d, l) / l)
         if !world.blocked(n.tile.x, n.tile.y) { return n }
-        // round the obstacle: try a quarter turn either way
-        for s in [1.0, -1.0] {
-            let side = Vec2(-v.y, v.x) * (s / l)
-            let m = p + side * d
+        // round the obstacle: an eighth, a quarter, three eighths of a turn either way
+        let u = v * (1 / l)
+        for a in [0.785, -0.785, 1.571, -1.571, 2.356, -2.356] {
+            let r = Vec2(u.x * cos(a) - u.y * sin(a), u.x * sin(a) + u.y * cos(a))
+            let m = p + r * d
             if !world.blocked(m.tile.x, m.tile.y) { return m }
         }
         return p
