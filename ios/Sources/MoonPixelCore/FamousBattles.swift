@@ -31,6 +31,10 @@ public struct BattleSide: Codable, Equatable {
     public var generals: [String]
     /// Infantry, archers, cavalry (soldiers on the field, already scaled down).
     public var infantry: Int, archers: Int, cavalry: Int
+    public init(zh: String, en: String, color: String, generals: [String], infantry: Int, archers: Int, cavalry: Int) {
+        self.zh = zh; self.en = en; self.color = color; self.generals = generals
+        self.infantry = infantry; self.archers = archers; self.cavalry = cavalry
+    }
 }
 
 public struct FamousBattle: Codable, Equatable {
