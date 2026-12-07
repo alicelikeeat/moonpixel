@@ -75,6 +75,9 @@ public final class Generator {
     }
     private var _flats: [Flat] = []
     private let flatLock = NSLock()
+    /// Old mazes turned into mountains (MazePeaks.swift), read and replaced whole under a lock like `flats`.
+    var _peaks: [TilePos] = []
+    let peakLock = NSLock()
     public static let flatBlend = 24
     let content = Content.shared
     let nElev, nTemp, nMoist, nRiver, nForest, nDetail, nHill: Noise
@@ -672,6 +675,7 @@ public final class OpenWorld {
         if let c = cache[k] { c.lastUsed = clock; return c }
         var c: Chunk?
         if saved.contains(k), let data = store?.read(skey(k)) { c = Chunk.decode(data) }
+        if c != nil, mazeToPeak(c!) { c!.dirty = true }
         if c == nil { c = gen.generate(cx, cy); generated += 1; overlay?(c!) }
         let ch = c!
         cache[k] = ch
@@ -765,7 +769,7 @@ public final class OpenWorld {
     /// Put chunks from `changedChunks` back (before the world is used). Returns how many were read.
     @discardableResult public func adoptChunks(_ list: [Data]) -> Int {
         var n = 0
-        for d in list { if let c = Chunk.decode(d) { cache[c.key] = c; n += 1 } }
+        for d in list { if let c = Chunk.decode(d) { mazeToPeak(c); cache[c.key] = c; n += 1 } }
         return n
     }
 

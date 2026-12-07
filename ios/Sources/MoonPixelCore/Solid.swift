@@ -263,7 +263,7 @@ extension Generator {
         // rolling hills inland (none at the shore, fuller further from it), and volcanoes on top
         let inland = Swift.min(1, Swift.max(0, (e - Biome.sea - 0.02) / 0.1))
         let hills = 0.11 * Swift.max(0, nHill.get(Double(wx), Double(wy)) + 0.15) * inland
-        return e + hills + volcanoLift(wx, wy)
+        return e + hills + volcanoLift(wx, wy) + peakLift(wx, wy)
     }
 }
 
