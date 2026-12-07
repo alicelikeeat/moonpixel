@@ -303,6 +303,9 @@ public struct Realm: Codable {
     public var growHour: Int?
     /// Summoned legends, crystals and guarantees (Gacha.swift); nil until the first summon.
     public var gachaBox: GachaState?
+    /// A famous battle being fought again (FamousBattles.swift), and those already fought.
+    public var battleBox: BattleRun?
+    public var battleLog: [BattleResult]?
     /// Places the traveller's presence favours, and until when ("t<town>", "d<district>", "c<city>": game time).
     public var favorUntil: [String: Double]?
     /// The capitals' monuments (palace cities, statues, towers...: Monuments.swift).

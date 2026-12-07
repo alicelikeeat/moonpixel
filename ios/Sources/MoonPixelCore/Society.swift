@@ -503,7 +503,7 @@ public final class Society {
     }
 
     public func tx(_ key: String, _ args: [String] = []) -> String {
-        guard let p = Society.text[key] ?? Society.realmText[key] ?? Society.familyText[key] ?? Society.legendText[key] else { return key }
+        guard let p = Society.text[key] ?? Society.realmText[key] ?? Society.familyText[key] ?? Society.legendText[key] ?? Society.battleText[key] else { return key }
         var s = zh ? p.1 : p.0
         for a in args { if let r = s.range(of: "%@") { s.replaceSubrange(r, with: a) } }
         return s
@@ -616,6 +616,7 @@ public final class Society {
     public func tick(_ dt: Double) {
         if realm.liftBox != nil { playerLiftAssist(); liftsStep(dt) }
         if realm.transportBox != nil { transportTick(dt) }
+        if realm.battleBox != nil { battleTick(dt) }
         let growDay = Int(world.time / MP.daySeconds)
         if realm.growDay == nil { realm.growDay = growDay } else if growDay > realm.growDay! { realm.growDay = growDay; cityGrowthDay(); if realm.gachaBox != nil { gachaDaily(); nationsSummonDaily() } }
         let growHour = Int(world.time / (MP.daySeconds / 24))
